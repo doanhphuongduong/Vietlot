@@ -16,8 +16,9 @@ def load_data(url):
     r = requests.get(url, timeout=30)
     r.raise_for_status()
     df = pd.read_json(io.StringIO(r.text), lines=True)
-    df['date'] = pd.to_datetime(df['date'])
-    return df.sort_values("date").reset_index(drop=True)
+    df["date"] = pd.to_datetime(df["date"])
+    df = df.drop_duplicates(subset=["id"]).sort_values("date").reset_index(drop=True)
+    return df
 
 def next_draw_date(last_date, weekdays):
     d = last_date + timedelta(days=1)
@@ -29,36 +30,76 @@ def normalize(arr):
     arr = np.maximum(arr.astype(float), 1e-6)
     return arr / arr.sum()
 
-def optimize_combo(scores, max_num, mean_sum, std_sum):
-    """Chọn 1 dãy 6 số tối ưu từ top 12 bóng điểm cao nhất, thỏa mãn cấu trúc cân bằng."""
-    top12 = (np.argsort(scores)[-12:] + 1).tolist()
-    best_combo = None
-    best_val = -1.0
+def fmt_nums(nums):
+    return "[" + ", ".join(f"{int(x):02d}" for x in nums) + "]"
+
+def max_consecutive(combo):
+    best = cur = 1
+    for i in range(1, len(combo)):
+        if combo[i] == combo[i - 1] + 1:
+            cur += 1
+            best = max(best, cur)
+        else:
+            cur = 1
+    return best
+
+def optimize_combo(scores, mean_sum, std_sum):
+    """Chọn 1 dãy 6 số tối ưu từ top 14 bóng: cân bằng Chẵn/Lẻ, Tổng, trải >=3 nhóm chục, tối đa 2 số liên tiếp."""
+    top_pool = (np.argsort(scores)[-14:] + 1).tolist()
     low_sum, high_sum = mean_sum - std_sum, mean_sum + std_sum
 
-    for combo in combinations(top12, 6):
-        evens = sum(1 for x in combo if x % 2 == 0)
-        s = sum(combo)
-        if 2 <= evens <= 4 and low_sum <= s <= high_sum:
-            val = sum(scores[x - 1] for x in combo)
-            if val > best_val:
-                best_val = val
-                best_combo = sorted(combo)
+    best_strict, val_strict = None, -1.0
+    best_relaxed, val_relaxed = None, -1.0
 
-    if best_combo is None:
-        best_combo = sorted((np.argsort(scores)[-6:] + 1).tolist())
-    return best_combo
+    for combo in combinations(top_pool, 6):
+        c = sorted(combo)
+        evens = sum(1 for x in c if x % 2 == 0)
+        s = sum(c)
+        if not (2 <= evens <= 4 and low_sum <= s <= high_sum):
+            continue
 
-def run_tournament_v4(df, name, max_num, weekdays, is_power=False, win=50, test_n=300, eta=0.15):
-    draws = df["result"].apply(lambda x: sorted(x[:6])).tolist()
-    specials = df["result"].apply(lambda x: x[6] if len(x) > 6 else None).tolist() if is_power else []
+        val = sum(scores[x - 1] for x in c)
+        tens_groups = len(set(x // 10 for x in c))
+        consec = max_consecutive(c)
+
+        if tens_groups >= 3 and consec <= 2:
+            if val > val_strict:
+                val_strict, best_strict = val, c
+        elif val > val_relaxed:
+            val_relaxed, best_relaxed = val, c
+
+    if best_strict is not None:
+        return best_strict
+    if best_relaxed is not None:
+        return best_relaxed
+    return sorted((np.argsort(scores)[-6:] + 1).tolist())
+
+def pick_by_position(pos_counts):
+    """Chọn 1 bóng xác suất cao nhất cho từng khe S1..S6 (không trùng lặp), đảm bảo trải đều tự nhiên."""
+    chosen = []
+    used = set()
+    for p in range(6):
+        order = np.argsort(pos_counts[p, 1:])[::-1] + 1
+        for num in order:
+            n_int = int(num)
+            if n_int not in used:
+                chosen.append(n_int)
+                used.add(n_int)
+                break
+    return sorted(chosen)
+
+def run_tournament_v5(df, name, max_num, weekdays, is_power=False, win=50, test_n=300, eta=0.06):
+    draws = df["result"].apply(lambda x: sorted(int(v) for v in x[:6])).tolist()
+    specials = (
+        df["result"].apply(lambda x: int(x[6]) if isinstance(x, list) and len(x) > 6 and pd.notna(x[6]) else None).tolist()
+        if is_power else []
+    )
 
     n = len(draws)
     last_id = int(df["id"].iloc[-1])
     last_date = df["date"].iloc[-1]
     nxt_date = next_draw_date(last_date, weekdays)
 
-    # Thống kê chuẩn lịch sử cho bộ lọc cấu trúc
     all_sums = [sum(d) for d in draws]
     mean_sum, std_sum = float(np.mean(all_sums)), float(np.std(all_sums))
 
@@ -110,124 +151,6 @@ def run_tournament_v4(df, name, max_num, weekdays, is_power=False, win=50, test_
         s_markov = normalize(np.sum(trans[prev_draw, 1:], axis=0))
         s_cooc = normalize(np.sum(cooc[prev_draw, 1:], axis=0))
 
-        # Sửa lỗi v3: dùng xác suất cực đại theo từng khe S1..S6 thay vì cộng dồn
+        # Chuẩn hóa từng khe S1..S6 về đỉnh = 1.0 để khe giữa không bị khe biên đè bẹp
         pos_probs = np.array([normalize(pos_counts[p, 1:]) for p in range(6)])
-        s_pos = normalize(np.max(pos_probs, axis=0))
-
-        return [s_hot, s_cold, s_ewma, s_gap, s_markov, s_cooc, s_pos]
-
-    hits = {k: [] for k in all_model_names}
-    hits_random = []
-    rng = np.random.default_rng(42)
-    last_draw_pred = None
-
-    for i in range(start, n):
-        act = set(draws[i])
-        sc_list = get_base_scores(i)
-
-        rew = []
-        for k, s in zip(base_models, sc_list):
-            pred = set(np.argsort(s)[-6:] + 1)
-            h = len(act & pred)
-            hits[k].append(h)
-            rew.append(h)
-
-        meta_score = sum(wi * si for wi, si in zip(w, sc_list))
-        pred_meta = set(optimize_combo(meta_score, max_num, mean_sum, std_sum))
-        hits["Tổ hợp tự học (Meta)"].append(len(act & pred_meta))
-
-        if i == n - 1:
-            last_draw_pred = sorted(list(pred_meta))
-
-        pred_rnd = set(rng.choice(range(1, max_num + 1), size=6, replace=False))
-        hits_random.append(len(act & pred_rnd))
-
-        # Tự cập nhật trọng số sau mỗi kỳ
-        w = w * np.exp(eta * np.array(rew, dtype=float))
-        w /= w.sum()
-
-        # Cập nhật dữ liệu thực tế kỳ i
-        d = draws[i]
-        ewma *= decay
-        for pos_idx, num in enumerate(d):
-            ewma[num] += 1.0
-            pos_counts[pos_idx, num] += 1
-            last_seen[num] = i
-            for b in d:
-                if num != b:
-                    cooc[num, b] += 1
-        for a in draws[i - 1]:
-            for b in d:
-                trans[a, b] += 1
-
-    # Xếp hạng toàn bộ 8 mô hình
-    actual_test_n = n - start
-    ranking = []
-    for k in all_model_names:
-        arr = np.array(hits[k])
-        ranking.append((k, arr.mean(), int(np.sum(arr >= 3)), int(arr.max())))
-    ranking.sort(key=lambda x: (x[1], x[2]), reverse=True)
-
-    champion_name = ranking[0][0]
-    final_scores_list = get_base_scores(n)
-    if champion_name == "Tổ hợp tự học (Meta)":
-        champ_scores = sum(wi * si for wi, si in zip(w, final_scores_list))
-    else:
-        champ_scores = final_scores_list[base_models.index(champion_name)]
-
-    # Tối ưu hóa ra 1 dãy số duy nhất
-    pick = optimize_combo(champ_scores, max_num, mean_sum, std_sum)
-    even_cnt = sum(1 for x in pick if x % 2 == 0)
-    total_sum = sum(pick)
-
-    # Dự đoán số đặc biệt cho Power 6/55
-    special_str = ""
-    if is_power:
-        valid_sp = [int(s) for s in specials if pd.notna(s)]
-        sp_counts = np.bincount(valid_sp[-100:], minlength=max_num + 1)[1:]
-        # Chọn số đặc biệt có tần suất cao nhất gần đây và không trùng 6 số chính
-        for cand in (np.argsort(sp_counts)[::-1] + 1):
-            if int(cand) not in pick:
-                special_str = f" | **Số đặc biệt:** `{int(cand):02d}`"
-                break
-
-    # Đối chiếu sai sót kỳ gần nhất
-    actual_last = draws[-1]
-    matched_nums = sorted(list(set(actual_last) & set(last_draw_pred)))
-    diff_sum = sum(last_draw_pred) - sum(actual_last)
-    diff_even = sum(1 for x in last_draw_pred if x % 2 == 0) - sum(1 for x in actual_last if x % 2 == 0)
-
-    arr_rnd = np.array(hits_random)
-    rnd_ge3 = int(np.sum(arr_rnd >= 3))
-    now_vn = datetime.now(VN_TZ).strftime('%d/%m/%Y %H:%M (GMT+7)')
-
-    lines = [
-        f"## {name}",
-        f"- **Cập nhật lúc:** {now_vn}",
-        f"- **Kỳ mới nhất trong dữ liệu:** #{last_id} ({last_date.strftime('%d/%m/%Y')}) -> `{actual_last}`",
-        f"- **Đối chiếu sai sót kỳ #{last_id} (Meta dự đoán):** `{last_draw_pred}` → Trùng **{len(matched_nums)} số** (`{matched_nums}`)",
-        f"  - *Phân tích lệch:* Lệch tổng `{diff_sum:+d}` điểm | Lệch số chẵn `{diff_even:+d}` bóng.\n",
-        f"### Bảng xếp hạng hiệu suất ({actual_test_n} kỳ gần nhất)",
-        f"| Hạng | Mô hình | TB bóng trúng | Trúng >= 3 số | Cao nhất |",
-        f"| :---: | :--- | :---: | :---: | :---: |"
-    ]
-    for idx_r, (m_name, mean_h, ge3, max_h) in enumerate(ranking, 1):
-        lines.append(f"| {idx_r} | **{m_name}** | `{mean_h:.4f}` | `{ge3}/{actual_test_n}` ({ge3/actual_test_n*100:.2f}%) | `{max_h}` |")
-    lines.append(f"| *Đối chứng* | *Ngẫu nhiên (Quick Pick)* | `{arr_rnd.mean():.4f}` | `{rnd_ge3}/{actual_test_n}` ({rnd_ge3/actual_test_n*100:.2f}%) | `{int(arr_rnd.max())}` |\n")
-
-    lines.append(f"- **Trọng số tự học hiện tại:** " + ", ".join([f"{k}: `{wi*100:.1f}%`" for k, wi in zip(base_models, w)]))
-    lines.append(f"- **Mô hình Tối ưu nhất (Champion):** **`{champion_name}`**")
-    lines.append(f"- **Dãy số duy nhất dự đoán Kỳ #{last_id + 1} (Ngày {nxt_date.strftime('%d/%m/%Y')} - 18h00):** **`{pick}`**{special_str} *(Chẵn/Lẻ: {even_cnt}/{6-even_cnt} | Tổng: {total_sum})*\n")
-    return "\n".join(lines)
-
-if __name__ == "__main__":
-    output = ["# Báo cáo tự động Vietlott — Đấu trường Mô hình v4 (Tối ưu cấu trúc & Tự đối chiếu)\n"]
-    df_mega = load_data(URLS["Mega 6/45"])
-    output.append(run_tournament_v4(df_mega, "Mega 6/45", 45, {2, 4, 6}, is_power=False))
-
-    df_power = load_data(URLS["Power 6/55"])
-    output.append(run_tournament_v4(df_power, "Power 6/55", 55, {1, 3, 5}, is_power=True))
-
-    with open("latest_prediction.md", "w", encoding="utf-8") as f:
-        f.write("\n".join(output))
-    print("Đã chạy đấu trường mô hình v4 và cập nhật file latest_prediction.md!")
+        pos_scaled = np.array([p / max(p.
