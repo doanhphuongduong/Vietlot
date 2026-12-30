@@ -183,7 +183,7 @@ def run_tournament_v4(df, name, max_num, weekdays, is_power=False, win=50, test_
     # Dự đoán số đặc biệt cho Power 6/55
     special_str = ""
     if is_power:
-        valid_sp = [int(s) for s in specials if s is not None]
+        valid_sp = [int(s) for s in specials if pd.notna(s)]
         sp_counts = np.bincount(valid_sp[-100:], minlength=max_num + 1)[1:]
         # Chọn số đặc biệt có tần suất cao nhất gần đây và không trùng 6 số chính
         for cand in (np.argsort(sp_counts)[::-1] + 1):
