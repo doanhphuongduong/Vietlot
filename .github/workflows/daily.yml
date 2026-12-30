@@ -1,0 +1,36 @@
+name: Chạy dự đoán Vietlott hàng ngày
+
+on:
+  schedule:
+    # 12:00 UTC = 19:00 giờ Việt Nam (chạy hàng ngày sau giờ quay số)
+    - cron: '0 12 * * *'
+  workflow_dispatch: # Cho phép bấm chạy thủ công ngay lập tức
+
+permissions:
+  contents: write
+
+jobs:
+  run-prediction:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Tải mã nguồn
+        uses: actions/checkout@v4
+
+      - name: Cài đặt Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Cài đặt thư viện
+        run: pip install pandas numpy requests
+
+      - name: Chạy mô hình và cập nhật kết quả
+        run: python main.py
+
+      - name: Lưu kết quả mới vào GitHub
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "github-actions[bot]@users.noreply.github.com"
+          git add latest_prediction.md
+          git commit -m "Cập nhật dự đoán tự động" || echo "Không có thay đổi mới"
+          git push
