@@ -2,7 +2,7 @@ name: Chạy dự đoán Vietlott hàng ngày
 
 on:
   schedule:
-    # 12:00 UTC = 20:00 giờ Việt Nam (chạy hàng ngày sau giờ quay số)
+    # 13:00 UTC = 20:00 giờ Việt Nam (chạy hàng ngày sau giờ quay số)
     - cron: '0 13 * * *'
   workflow_dispatch: # Cho phép bấm chạy thủ công ngay lập tức
 
@@ -34,3 +34,28 @@ jobs:
           git add latest_prediction.md
           git commit -m "Cập nhật dự đoán tự động" || echo "Không có thay đổi mới"
           git push
+
+      - name: Gửi báo cáo về Gmail
+        env:
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_PASS: ${{ secrets.GMAIL_PASS }}
+        run: |
+          python - << 'EOF'
+          import os, smtplib
+          from email.message import EmailMessage
+
+          with open('latest_prediction.md', 'r', encoding='utf-8') as f:
+              content = f.read()
+
+          msg = EmailMessage()
+          msg['Subject'] = '[Vietlott Auto] Báo cáo dự đoán'
+          msg['From'] = os.environ['GMAIL_USER']
+          msg['To'] = os.environ['GMAIL_USER']
+          msg.set_content(content)
+
+          password = os.environ['GMAIL_PASS'].replace(' ', '')
+          with smtplib.SMTP_SSL('smtp.gmail.com', 465) as smtp:
+              smtp.login(os.environ['GMAIL_USER'], password)
+              smtp.send_message(msg)
+          print('Đã gửi email thành công!')
+          EOF
