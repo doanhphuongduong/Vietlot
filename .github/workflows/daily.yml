@@ -2,8 +2,8 @@ name: Chạy dự đoán Vietlott hàng ngày
 
 on:
   schedule:
-    # 12:00 UTC = 19:00 giờ Việt Nam (chạy hàng ngày sau giờ quay số)
-    - cron: '0 12 * * *'
+    # 12:00 UTC = 20:00 giờ Việt Nam (chạy hàng ngày sau giờ quay số)
+    - cron: '0 13 * * *'
   workflow_dispatch: # Cho phép bấm chạy thủ công ngay lập tức
 
 permissions:
