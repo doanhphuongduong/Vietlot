@@ -1,7 +1,7 @@
 # Báo cáo tự động Vietlott — Đấu trường Mô hình v4 (Tối ưu cấu trúc & Tự đối chiếu)
 
 ## Mega 6/45
-- **Cập nhật lúc:** 30/12/2026 10:00 (GMT+7)
+- **Cập nhật lúc:** 30/12/2026 10:27 (GMT+7)
 - **Kỳ mới nhất trong dữ liệu:** #1607 (27/12/2026) -> `[12, 17, 29, 31, 41, 42]`
 - **Đối chiếu sai sót kỳ #1607 (Meta dự đoán):** `[1, 2, 4, 43, 44, 45]` → Trùng **0 số** (`[]`)
   - *Phân tích lệch:* Lệch tổng `-33` điểm | Lệch số chẵn `+1` bóng.
@@ -24,7 +24,7 @@
 - **Dãy số duy nhất dự đoán Kỳ #1608 (Ngày 30/12/2026 - 18h00):** **`[1, 2, 4, 43, 44, 45]`** *(Chẵn/Lẻ: 3/3 | Tổng: 139)*
 
 ## Power 6/55
-- **Cập nhật lúc:** 30/12/2026 10:00 (GMT+7)
+- **Cập nhật lúc:** 30/12/2026 10:27 (GMT+7)
 - **Kỳ mới nhất trong dữ liệu:** #1443 (29/12/2026) -> `[14, 17, 25, 44, 46, 49]`
 - **Đối chiếu sai sót kỳ #1443 (Meta dự đoán):** `[1, 15, 29, 30, 32, 48]` → Trùng **0 số** (`[]`)
   - *Phân tích lệch:* Lệch tổng `-40` điểm | Lệch số chẵn `+0` bóng.
